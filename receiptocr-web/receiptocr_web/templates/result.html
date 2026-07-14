@@ -1,0 +1,226 @@
+{% extends "base.html" %}
+{% block title %}ReceiptOCR Web — Results{% endblock %}
+
+{% block content %}
+<div class="max-w-6xl mx-auto px-4 py-8">
+
+  <!-- Back button -->
+  <a href="/" class="inline-flex items-center gap-2 text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 mb-6 transition-colors">
+    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+      <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+    </svg>
+    Back to Upload
+  </a>
+
+  {% if not results %}
+  <div class="text-center py-12 text-gray-500 dark:text-gray-400">
+    <p class="text-lg">No files were processed.</p>
+  </div>
+  {% endif %}
+
+  <!-- Error banners for failed files -->
+  {% for result in results %}
+  {% if result.error is defined and result.error %}
+  <div class="mb-4 p-4 bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 rounded-xl">
+    <div class="flex items-center gap-2">
+      <span class="text-red-500 text-lg">❌</span>
+      <div>
+        <p class="font-semibold text-red-700 dark:text-red-300">{{ result.filename }}</p>
+        <p class="text-sm text-red-600 dark:text-red-400 mt-1">{{ result.error }}</p>
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  {% endfor %}
+
+  <!-- Results for successful files -->
+  {% for result in results %}
+  {% if result.output is defined and result.output %}
+  <div class="mb-8">
+    <h2 class="text-xl font-bold text-gray-900 dark:text-white mb-4 flex items-center gap-2">
+      <span class="text-green-500">✅</span>
+      {{ result.filename }}
+    </h2>
+
+    <!-- Tabs -->
+    <div x-data="{ tab: 'overview' }">
+      <div class="border-b dark:border-gray-700 mb-6">
+        <div class="flex gap-1 -mb-px overflow-x-auto">
+          <button @click="tab='overview'"
+                  :class="tab==='overview' ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'"
+                  class="px-4 py-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors">Overview</button>
+          <button @click="tab='items'"
+                  :class="tab==='items' ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'"
+                  class="px-4 py-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors">Items</button>
+          <button @click="tab='validation'"
+                  :class="tab==='validation' ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'"
+                  class="px-4 py-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors">Validation</button>
+          <button @click="tab='timings'"
+                  :class="tab==='timings' ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'"
+                  class="px-4 py-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors">Timings</button>
+          <button @click="tab='json'"
+                  :class="tab==='json' ? 'border-blue-500 text-blue-600 dark:text-blue-400' : 'border-transparent text-gray-500 hover:text-gray-700 dark:hover:text-gray-300'"
+                  class="px-4 py-2 border-b-2 font-medium text-sm whitespace-nowrap transition-colors">Raw JSON</button>
+        </div>
+      </div>
+
+      <!-- Tab Content -->
+      <div>
+
+        <!-- ========== OVERVIEW TAB ========== -->
+        <div x-show="tab === 'overview'">
+          <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {% set fields = ['merchant', 'address', 'date', 'time', 'currency', 'subtotal', 'tax', 'tax_rate', 'total', 'payment_method', 'tips', 'discount', 'receipt_number'] %}
+            {% for field_name in fields %}
+            {% set field = result.output.receipt.get(field_name) %}
+            {% if field and field.value is not none %}
+            <div class="p-4 rounded-xl bg-white dark:bg-gray-800 border dark:border-gray-700 shadow-sm">
+              <p class="text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wide">{{ field_name.replace('_', ' ') | title }}</p>
+              <p class="text-lg font-bold text-gray-900 dark:text-white mt-1 break-all">{{ field.value }}</p>
+              <div class="mt-2 flex items-center gap-2">
+                <span class="text-xs px-2 py-0.5 rounded-full {{ field.confidence | confidence_color }}">
+                  {{ (field.confidence * 100) | round(0) | int }}%
+                </span>
+                <span class="text-xs text-gray-400">{{ field.source }}</span>
+              </div>
+              {% if field.original_value and field.original_value != field.value %}
+              <p class="text-xs text-gray-400 mt-1">Original: {{ field.original_value }}</p>
+              {% endif %}
+            </div>
+            {% endif %}
+            {% endfor %}
+          </div>
+          {% if not result.output.receipt.values() | selectattr('value', 'ne', None) | list %}
+          <p class="text-gray-500 dark:text-gray-400 italic text-center py-8">No fields extracted.</p>
+          {% endif %}
+        </div>
+
+        <!-- ========== ITEMS TAB ========== -->
+        <div x-show="tab === 'items'">
+          {% if result.output.receipt.line_items %}
+          <div class="overflow-x-auto rounded-xl border dark:border-gray-700">
+            <table class="w-full text-sm">
+              <thead>
+                <tr class="bg-gray-50 dark:bg-gray-800 border-b dark:border-gray-700">
+                  <th class="text-left py-3 px-4 font-medium text-gray-500 dark:text-gray-400">#</th>
+                  <th class="text-left py-3 px-4 font-medium text-gray-500 dark:text-gray-400">Item</th>
+                  <th class="text-left py-3 px-4 font-medium text-gray-500 dark:text-gray-400">Qty</th>
+                  <th class="text-right py-3 px-4 font-medium text-gray-500 dark:text-gray-400">Unit Price</th>
+                  <th class="text-right py-3 px-4 font-medium text-gray-500 dark:text-gray-400">Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for item in result.output.receipt.line_items %}
+                <tr class="border-b dark:border-gray-800 hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors">
+                  <td class="py-2 px-4 text-gray-500">{{ loop.index }}</td>
+                  <td class="py-2 px-4 font-medium">{{ item.name or '-' }}</td>
+                  <td class="py-2 px-4">{{ item.quantity if item.quantity is not none else '-' }}</td>
+                  <td class="py-2 px-4 text-right">{{ "%.2f" | format(item.unit_price) if item.unit_price is not none else '-' }}</td>
+                  <td class="py-2 px-4 text-right font-medium">{{ "%.2f" | format(item.total_price) if item.total_price is not none else '-' }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <p class="text-gray-500 dark:text-gray-400 italic text-center py-8">No line items detected.</p>
+          {% endif %}
+        </div>
+
+        <!-- ========== VALIDATION TAB ========== -->
+        <div x-show="tab === 'validation'">
+          <div class="flex items-center gap-3 mb-6">
+            {% if result.output.validation.passed %}
+            <div class="w-10 h-10 rounded-full bg-green-100 dark:bg-green-900/30 flex items-center justify-center">
+              <span class="text-green-500 text-xl">✓</span>
+            </div>
+            <span class="text-lg font-semibold text-green-600 dark:text-green-400">Validation Passed</span>
+            {% else %}
+            <div class="w-10 h-10 rounded-full bg-red-100 dark:bg-red-900/30 flex items-center justify-center">
+              <span class="text-red-500 text-xl">✗</span>
+            </div>
+            <span class="text-lg font-semibold text-red-600 dark:text-red-400">Validation Failed</span>
+            {% endif %}
+          </div>
+
+          <div class="space-y-1">
+            {% for rule_name, rule_result in result.output.validation.rules.items() %}
+            <div class="flex items-center justify-between py-3 px-4 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800/50 border-b border-gray-100 dark:border-gray-800">
+              <span class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ rule_name.replace('_', ' ') | title }}</span>
+              {% if rule_result is sameas true %}
+                <span class="text-xs px-2 py-1 rounded-full bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-300">✓ Pass</span>
+              {% elif rule_result is sameas false %}
+                <span class="text-xs px-2 py-1 rounded-full bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-300">✗ Fail</span>
+              {% else %}
+                <span class="text-xs px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-500 dark:text-gray-400">⊘ Skipped</span>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+
+          {% if result.output.validation.warnings %}
+          <div class="mt-6 p-4 bg-yellow-50 dark:bg-yellow-900/20 border border-yellow-200 dark:border-yellow-800 rounded-xl">
+            <p class="text-sm font-semibold text-yellow-800 dark:text-yellow-200 mb-2">⚠️ Warnings</p>
+            <ul class="text-sm text-yellow-700 dark:text-yellow-300 space-y-1">
+              {% for w in result.output.validation.warnings %}
+              <li class="flex items-start gap-1">
+                <span>•</span>
+                <span>{{ w }}</span>
+              </li>
+              {% endfor %}
+            </ul>
+          </div>
+          {% endif %}
+        </div>
+
+        <!-- ========== TIMINGS TAB ========== -->
+        <div x-show="tab === 'timings'">
+          <div class="space-y-4">
+            {% set max_ms = result.output.timings | map(attribute='duration_ms') | max %}
+            {% for t in result.output.timings %}
+            <div class="p-4 rounded-xl bg-white dark:bg-gray-800 border dark:border-gray-700">
+              <div class="flex justify-between items-center mb-2">
+                <span class="font-medium text-gray-900 dark:text-white">{{ t.stage.replace('_', ' ') | title }}</span>
+                <div class="flex items-center gap-2">
+                  <span class="text-xs px-2 py-0.5 rounded-full {{ 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' if t.success else 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' }}">
+                    {{ 'OK' if t.success else 'FAIL' }}
+                  </span>
+                  <span class="text-sm font-mono text-gray-500 dark:text-gray-400">{{ t.duration_ms }}ms</span>
+                </div>
+              </div>
+              <div class="w-full bg-gray-200 dark:bg-gray-700 rounded-full h-2">
+                <div class="h-2 rounded-full transition-all duration-300 {{ 'bg-green-500' if t.success else 'bg-red-500' }}"
+                     style="width: {{ ((t.duration_ms / max_ms) * 100) | round(0) | int }}%"></div>
+              </div>
+              {% if t.error %}
+              <p class="text-xs text-red-500 dark:text-red-400 mt-2">{{ t.error }}</p>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+
+          {% if not result.output.timings %}
+          <p class="text-gray-500 dark:text-gray-400 italic text-center py-8">No timing data available.</p>
+          {% endif %}
+        </div>
+
+        <!-- ========== RAW JSON TAB ========== -->
+        <div x-show="tab === 'json'">
+          <div class="relative">
+            <button type="button"
+                    onclick="navigator.clipboard.writeText(document.getElementById('json-output-{{ loop.index }}').textContent).then(() => { this.textContent = 'Copied!'; setTimeout(() => this.textContent = 'Copy', 1500); })"
+                    class="absolute top-3 right-3 px-3 py-1 text-xs bg-gray-700 hover:bg-gray-600 text-gray-200 rounded-lg transition-colors z-10">
+              Copy
+            </button>
+            <pre id="json-output-{{ loop.index }}" class="bg-gray-900 text-gray-100 p-4 rounded-xl overflow-auto max-h-[500px] text-xs font-mono"><code>{{ result.output | tojson(indent=2) }}</code></pre>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+  {% endif %}
+  {% endfor %}
+
+</div>
+{% endblock %}

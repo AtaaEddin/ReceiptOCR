@@ -1,0 +1,265 @@
+{% extends "base.html" %}
+{% block title %}ReceiptOCR Web — Upload{% endblock %}
+
+{% block content %}
+<div class="max-w-5xl mx-auto px-4 py-8">
+
+  <!-- Hero -->
+  <div class="text-center mb-8">
+    <h1 class="text-3xl font-bold text-gray-900 dark:text-white">ReceiptOCR Web</h1>
+    <p class="text-gray-600 dark:text-gray-400 mt-2">Upload a receipt image and extract structured data</p>
+  </div>
+
+  <!-- Upload Form -->
+  <form hx-post="/process"
+        hx-encoding="multipart/form-data"
+        hx-target="#results-area"
+        hx-swap="innerHTML"
+        hx-indicator="#loading-spinner"
+        class="space-y-6"
+        x-data="uploadForm()">
+
+    <!-- Upload Zone -->
+    <div class="border-2 border-dashed border-gray-300 dark:border-gray-600 rounded-xl p-8 text-center transition-colors duration-200"
+         :class="{ 'border-blue-500 bg-blue-50 dark:bg-blue-900/20': dragOver }"
+         @dragover.prevent="dragOver = true"
+         @dragleave.prevent="dragOver = false"
+         @drop.prevent="handleDrop($event)">
+
+      <input type="file"
+             name="files"
+             multiple
+             accept=".jpg,.jpeg,.png,.bmp,.webp,.pdf"
+             class="hidden"
+             id="file-input"
+             @change="handleFileSelect($event)">
+
+      <label for="file-input" class="cursor-pointer">
+        <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.5">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+        </svg>
+        <p class="mt-2 text-sm text-gray-600 dark:text-gray-400">
+          <span class="font-semibold text-blue-600">Click to upload</span> or drag and drop
+        </p>
+        <p class="text-xs text-gray-500 mt-1">JPG, PNG, BMP, WEBP, PDF (max 20 MB)</p>
+      </label>
+
+      <!-- Preview thumbnails -->
+      <div x-show="previews.length > 0" class="mt-4 flex flex-wrap gap-2 justify-center">
+        <template x-for="(preview, idx) in previews" :key="idx">
+          <div class="relative inline-block">
+            <img :src="preview.url" class="w-20 h-20 object-cover rounded-lg border border-gray-200 dark:border-gray-600">
+            <button type="button"
+                    @click="removeFile(idx)"
+                    class="absolute -top-2 -right-2 w-5 h-5 bg-red-500 text-white rounded-full text-xs flex items-center justify-center hover:bg-red-600 shadow">&times;</button>
+            <span class="absolute bottom-0 left-0 right-0 text-[10px] text-white bg-black/50 rounded-b-lg text-center truncate px-1" x-text="preview.name"></span>
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- Settings Panel -->
+    <div x-data="{ open: false }" class="border rounded-xl dark:border-gray-700 bg-white dark:bg-gray-800">
+      <button @click="open = !open" type="button"
+              class="w-full px-6 py-4 flex items-center justify-between text-left hover:bg-gray-50 dark:hover:bg-gray-700 rounded-xl transition-colors">
+        <span class="font-semibold text-gray-900 dark:text-white">⚙️ Configuration</span>
+        <span x-text="open ? '▲' : '▼'" class="text-gray-500 text-sm"></span>
+      </button>
+      <div x-show="open" x-collapse class="px-6 pb-6 space-y-6 border-t dark:border-gray-700 pt-4">
+
+        <!-- Providers -->
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <!-- OCR Provider -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">OCR Provider</label>
+            <select name="provider"
+                    class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+              <option value="mock">Mock (keyword-based, no external deps)</option>
+              <option value="paddle">PaddleOCR (best accuracy, heavy)</option>
+              <option value="tesseract">Tesseract (lightweight)</option>
+              <option value="easyocr">EasyOCR (multi-language)</option>
+            </select>
+          </div>
+
+          <!-- LLM Provider -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">LLM Provider</label>
+            <select name="llm_provider"
+                    class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+              <option value="">None (use mock fallback)</option>
+              <option value="mock">Mock (keyword-based)</option>
+              <option value="openai">OpenAI (requires API key)</option>
+              <option value="anthropic">Anthropic (requires API key)</option>
+            </select>
+          </div>
+
+          <!-- LLM Model -->
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">LLM Model</label>
+            <input type="text"
+                   name="llm_model"
+                   placeholder="e.g. gpt-4o-mini"
+                   class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+          </div>
+        </div>
+
+        <!-- Preprocessing toggles -->
+        <div>
+          <p class="text-sm font-medium text-gray-700 dark:text-gray-300 mb-2">Preprocessing Steps</p>
+          <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <label class="flex items-center gap-2 text-sm">
+              <input type="hidden" name="auto_rotate" value="false">
+              <input type="checkbox" name="auto_rotate" value="true" checked class="rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500">
+              <span class="text-gray-700 dark:text-gray-300">Auto Rotate</span>
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input type="hidden" name="deskew" value="false">
+              <input type="checkbox" name="deskew" value="true" checked class="rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500">
+              <span class="text-gray-700 dark:text-gray-300">Deskew</span>
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input type="hidden" name="denoise" value="false">
+              <input type="checkbox" name="denoise" value="true" checked class="rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500">
+              <span class="text-gray-700 dark:text-gray-300">Denoise</span>
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input type="hidden" name="enhance_contrast" value="false">
+              <input type="checkbox" name="enhance_contrast" value="true" checked class="rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500">
+              <span class="text-gray-700 dark:text-gray-300">Enhance Contrast</span>
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input type="hidden" name="crop_edges" value="false">
+              <input type="checkbox" name="crop_edges" value="true" checked class="rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500">
+              <span class="text-gray-700 dark:text-gray-300">Crop Edges</span>
+            </label>
+            <label class="flex items-center gap-2 text-sm">
+              <input type="hidden" name="perspective_correct" value="false">
+              <input type="checkbox" name="perspective_correct" value="true" checked class="rounded border-gray-300 dark:border-gray-600 text-blue-600 focus:ring-blue-500">
+              <span class="text-gray-700 dark:text-gray-300">Perspective Correct</span>
+            </label>
+          </div>
+        </div>
+
+        <!-- Numeric parameters -->
+        <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Min Width (px)</label>
+            <input type="number" name="upscale_min_width" value="1200" min="400" max="4000"
+                   class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Validation Tolerance</label>
+            <input type="number" name="validation_tolerance" value="0.02" step="0.01" min="0" max="1"
+                   class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Confidence Threshold</label>
+            <input type="number" name="confidence_threshold" value="0.5" step="0.05" min="0" max="1"
+                   class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Timeout (s)</label>
+            <input type="number" name="timeout" value="60" min="5" max="300" step="5"
+                   class="w-full rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 dark:text-white px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+          </div>
+        </div>
+
+      </div>
+    </div>
+
+    <!-- Submit Button -->
+    <div class="relative">
+      <button type="submit"
+              :disabled="files.length === 0"
+              class="w-full bg-blue-600 hover:bg-blue-700 disabled:bg-gray-400 dark:disabled:bg-gray-600 text-white font-bold py-3 px-6 rounded-xl transition-colors flex items-center justify-center gap-2">
+        <svg class="animate-spin h-5 w-5 hidden" id="loading-spinner" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+        </svg>
+        <span>Extract Receipt</span>
+      </button>
+    </div>
+  </form>
+
+  <!-- Results Area -->
+  <div id="results-area" class="mt-8"></div>
+
+</div>
+
+{% endblock %}
+
+{% block head %}
+<script>
+function uploadForm() {
+  return {
+    files: [],
+    previews: [],
+    dragOver: false,
+
+    handleFileSelect(event) {
+      const selected = Array.from(event.target.files);
+      this.addFiles(selected);
+    },
+
+    handleDrop(event) {
+      this.dragOver = false;
+      const dropped = Array.from(event.dataTransfer.files);
+      this.addFiles(dropped);
+    },
+
+    addFiles(newFiles) {
+      for (const file of newFiles) {
+        // Check extension
+        const ext = '.' + file.name.split('.').pop().toLowerCase();
+        const allowed = ['.jpg', '.jpeg', '.png', '.bmp', '.webp', '.pdf'];
+        if (!allowed.includes(ext)) {
+          alert('Unsupported file type: ' + ext);
+          continue;
+        }
+        // Check size (20MB)
+        if (file.size > 20 * 1024 * 1024) {
+          alert('File too large: ' + file.name + ' (max 20MB)');
+          continue;
+        }
+        // Check duplicate
+        if (this.files.some(f => f.name === file.name && f.size === file.size)) {
+          continue;
+        }
+        this.files.push(file);
+        // Generate preview for images
+        if (ext !== '.pdf') {
+          const reader = new FileReader();
+          reader.onload = (e) => {
+            this.previews.push({ url: e.target.result, name: file.name });
+          };
+          reader.readAsDataURL(file);
+        } else {
+          this.previews.push({ url: '', name: file.name });
+        }
+      }
+      // Update the hidden file input so HTMX can send the files
+      this.syncFileInput();
+    },
+
+    removeFile(idx) {
+      this.files.splice(idx, 1);
+      this.previews.splice(idx, 1);
+      this.syncFileInput();
+    },
+
+    syncFileInput() {
+      const input = document.getElementById('file-input');
+      const dt = new DataTransfer();
+      for (const file of this.files) {
+        dt.items.add(file);
+      }
+      input.files = dt.files;
+    },
+  };
+}
+</script>
+<style>
+#loading-spinner { display: none; }
+.htmx-request #loading-spinner { display: inline-block; }
+</style>
+{% endblock %}
